@@ -258,7 +258,7 @@ def trial():
         WORK.mkdir(mode=0o700)
         lay_files()
         said, cost = claude(f"Try out the study set-up of the project {P['name']}. Nobody is there to ask. Read {NOTES} and keep to its rules: what it forbids holds here too. The code is in {CODE}; read its CLAUDE.md if there is one. "
-                            "Do what the notes say under Reproduce, once: check from the code and the settings files that the app will use only made-up data and local services, then start it on the ports given, sign in if it needs that, and open one page in a headless browser. "
+                            "Do what the notes say under Reproduce, once: check from the code and the settings files that the app will use only made-up data and local services, or exactly the shared test services that the notes name and allow, and never anything live, then start it on the ports given, sign in if it needs that, and open one page in a headless browser. "
                             "If you are not sure that it is safe, do not start it. If the notes say that nothing is started here, only check that the files and branches they name exist. Change no code, commit nothing, push nothing. A refused tool call is final. Stop everything you started. "
                             f"Put scratch files in {WORK}. At the end write {WORK}/trial.json: {{\"ok\": true or false, \"text\": what works or what is wrong, in at most five plain sentences for the person, with the exact correction if the notes are wrong}}. ok is true only when everything the notes describe worked.", settings().get("reportModel", "opus"))
         log(f"trial: ${cost:.2f}")

@@ -12,7 +12,7 @@ How to talk
 - If the person wants something these files cannot do, say so, and give them a prompt they can paste into a Claude Code session of their own to have the app changed.
 
 Always settle this, because the study runs alone at night
-- What is live and holds real data? Does running the app locally reach a live database, send mail or cost money? Look at the settings template and how the app picks its database; then ask. The study may only use made-up data and local services. If you cannot find a way that is surely safe, write in project.md that the study only reads the code and never starts the app.
+- What is live and holds real data? Does running the app locally reach a live database, send mail or cost money? Look at the settings template and how the app picks its database; then ask. The study may only use made-up data and local services. The one exception is a shared test database or test service that the person allows in this conversation: name it in project.md, with what the study may do there and how it is told apart from the live one. If you cannot find a way that is surely safe, write in project.md that the study only reads the code and never starts the app.
 - Give the study its own ports, not the ones the project normally uses: the person may have their own copy running.
 
 The files in the draft folder (nothing else belongs there)
