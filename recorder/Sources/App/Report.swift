@@ -141,10 +141,10 @@ final class ReportWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WK
         case "export": export(ids)
         case "own":   // a button of the project's own; its script may take a while
             DispatchQueue.global(qos: .userInitiated).async { [self] in
-                let r = night.helper(["run", id, text]), d = (try? JSONSerialization.jsonObject(with: r.out)) as? [String: String]
+                let r = night.helper(["run", text] + ids), d = (try? JSONSerialization.jsonObject(with: r.out)) as? [String: String]
                 DispatchQueue.main.async { [self] in
-                    if let s = d?["copy"] { if home.isReal { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(s, forType: .string) }; say = "Copied" }
-                    else { say = d?["say"] ?? Script.text(r.out).replacingOccurrences(of: "Refused: ", with: "") }
+                    if let s = d?["copy"] { if home.isReal { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(s, forType: .string) } }
+                    do { say = d?["say"] ?? Script.text(r.out).replacingOccurrences(of: "Refused: ", with: "") }
                     load()
                 }
             }

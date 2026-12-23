@@ -79,8 +79,9 @@ One item: a JSON object. Several: a JSON list of such objects, all in **one** ca
 | `detail` | when useful | Cause or reason in plain words, then file and line. For `expected`: why, and where that is written |
 | `tested` | all | What you checked, where, at which commit, as which role. What you could not check |
 | `question` | `your_call` | A question answered by "keep" or "change". `line` says what the app does today, why, and what the owner seemed to expect |
-| `deliver` | `serious_bug`, `small_bug` (unless `known`), `request`, `your_call`, `idea` (see step 2) | The text for the session that will do the work, without a command. First line: the change wanted. Then page, steps, cause with files. For `your_call`: what "change" would mean. It must be complete without the clip and without the other items of this moment: the owner may paste it into another session, alone or with others |
+| `deliver` | `serious_bug`, `small_bug` (unless `known` or `listed`), `request`, `your_call`, `idea` (see step 2) | The text for the session that will do the work, without a command. First line: the change wanted. Then page, steps, cause with files. For `your_call`: what "change" would mean. It must be complete without the clip and without the other items of this moment: the owner may paste it into another session, alone or with others |
 | `known` | `small_bug` that is already here | The id of the other moment with the same bug |
+| `listed` | `small_bug` that is already on a list the project keeps, when the project notes name one | Its number or name there |
 
 The owner reads this over coffee. Plain words, short sentences, on-screen labels in quotes, no code names outside `detail`, `tested` and `deliver`.
 
@@ -92,7 +93,7 @@ Remove test data, stop what you started, close your browsers. `git status` must 
 
 `touch ~/.pineapple-bug-capture/projects/<id>/run/night.all && launchctl kickstart gui/$(id -u)/io.github.sarmortez.pineapplebugcapture.night`, then say that the recorder's menu shows the progress and **Report…** the result. Do not wait for it.
 
-A project's own notes may also say what counts as small or serious there, and it may have buttons of its own in the report (`H run <id> <button>`): press one only when the owner asks for it.
+A project's own notes may also say what counts as small or serious there, and it may have buttons of its own in the report (`H run <button> <id> ...`): press one only when the owner asks for it.
 
 Both `now` and `answers` are about one project: put `SBC_HOME=~/.pineapple-bug-capture/projects/<id>` before `H`, and use its `run/night.all`. `report/projects.py list` shows them. If it is not clear which one the owner means, ask. The project "first" is the one in `~/.pineapple-bug-capture` itself.
 

@@ -29,7 +29,6 @@ import projects as P  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 LONGEST = float(os.environ.get("SBC_LONGEST", 15 * 60))
-SECRET = [".env", ".env.local", ".env.development", ".env.production", ".env.staging", ".env.test", ".env.*.local", "*.pem", "*.key", "*.p12", "*credentials*.json", "*service-account*.json", "*.local.md"]
 
 
 def room(pid):
@@ -97,16 +96,25 @@ def new(request):
         raise P.Wrong("A project needs a name and a web address such as https://app.example.com.")
     if source and not Path(source).is_dir():
         raise P.Wrong("The code folder is not there.")
-    base = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:24] or "project"
+    there = Path(source or "/nowhere") / P.SHARED   # a set-up that came with the code
+    old = P.read(there / "project.json")
+    old = {k: v for k, v in old.items() if k in P.KEYS and isinstance(v, P.KEYS[k])} if isinstance(old, dict) and not there.is_symlink() and not (there / "project.json").is_symlink() else None
+    base = (old or {}).get("id") if re.fullmatch(r"[a-z0-9-]{1,24}", (old or {}).get("id", "")) else re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:24] or "project"
     used = {P.FIRST} | {p["id"] for p in P.projects(removed=True)}
     pid, n = base, 2
     while pid in used or room(pid).exists():
         pid, n = f"{base}-{n}", n + 1
     d = room(pid) / "draft"
     d.mkdir(parents=True, mode=0o700)
-    P.write(d / "project.json", {"id": pid, "name": name, "addresses": [address], "about": str(r.get("about", ""))[:4000], "source": source})
+    for n in P.PARTS[1:] if old else ():
+        if (there / n).is_dir() and not (there / n).is_symlink():
+            shutil.copytree(there / n, d / n, symlinks=True)   # a link stays one, and is refused by the check
+        elif (there / n).is_file() and not (there / n).is_symlink():
+            P.write(d / n, (there / n).read_text())
+    P.write(d / "project.json", {**(old or {}), "id": pid, "name": name, "addresses": list(dict.fromkeys([address] + (old or {}).get("addresses", []))), "about": str(r.get("about", ""))[:4000] or (old or {}).get("about", ""), "source": source})
     hints = "\n".join("- " + str(h)[:200] for h in r.get("hints", []))
-    P.write(room(pid) / "first.txt", f"This is a new project. Web address: {address}\n{facts(source)}\n\nHow I want to use the results, in my words:\n{r.get('about') or '(nothing written)'}\n" + (f"I also ticked:\n{hints}\n" if hints else ""))
+    P.write(room(pid) / "first.txt", f"This is a new project. Web address: {address}\n{facts(source)}\n\nHow I want to use the results, in my words:\n{r.get('about') or '(nothing written)'}\n" + (f"I also ticked:\n{hints}\n" if hints else "")
+            + (f"\nThe code came with a set-up made earlier, in {P.SHARED}. It is in the draft already. Start from it: check that it still fits the code, change only what I ask for or what is wrong, and tell me what it does. Made-up data or settings that git does not carry may be missing from files/.\n" if old else ""))
     chat(pid, "you", (r.get("about") or "Please set this up.") + (f"\n\n{hints}" if hints else ""))
     return pid
 
@@ -152,7 +160,7 @@ def turn(pid, text):
     cmd = [os.environ.get("SBC_CLAUDE", "claude"), "-p", text, "--resume" if known else "--session-id", session, "--model", P.settings().get("reportModel", "opus"), "--output-format", "json",
            "--append-system-prompt", (HERE / "SETUP.md").read_text(), "--setting-sources", "", "--strict-mcp-config", "--permission-mode", "default",
            "--tools", "Read,Glob,Grep,Write,Edit", "--allowedTools", f"Write({at}/**)", f"Edit({at}/**)",
-           "--disallowedTools", *[f"Read(//**/{s})" for s in SECRET], *(["--add-dir", source] if source else [])]
+           "--disallowedTools", *[f"Read(//**/{s})" for s in P.SECRET], *(["--add-dir", source] if source else [])]
     out = r / "session-out.json"
     try:
         with open(out, "w") as f:
@@ -212,18 +220,21 @@ def changes(pid):
     draft = P.read(d / "project.json") or {}
     clean = lambda p: {k: v for k, v in p.items() if k in P.KEYS and v not in ("", [], False, None)}
     names = {"name": "Name", "addresses": "Web address", "source": "Code folder", "repo": "Git server", "branches": "Branches", "build": "Prompt for bugs and requests starts with", "plan": "Prompt for ideas starts with",
-             "prepare": "Runs on this Mac when the code has changed"}
+             "prepare": "Runs on this Mac when the code has changed", "cleanup": "Runs on this Mac after each night of studying"}
     for k, label in names.items():
         if clean(now).get(k) != clean(draft).get(k):
             v = clean(draft).get(k, "nothing")
             out.append(f"{label}: {', '.join(v) if isinstance(v, list) else 'yes' if v is True else v}")
     if clean(now).get("actions") != clean(draft).get("actions"):
         out += [f"Button “{x.get('label')}”: " + (f"runs {x['script']} on this Mac" if "script" in x else "copies a prompt") for x in draft.get("actions", []) if isinstance(x, dict)] or ["No buttons of its own"]
+    source = clean(draft).get("source")
     for n in sorted(set(a) | set(b) - {"project.json"}):
         if n == "project.json" or n in a and n in b and filecmp.cmp(a[n], b[n], shallow=False):
             continue
         what = {"project.md": "Rules for the study", "README.md": "This project's page"}.get(n, n)
         out.append(f"{what}: {'removed' if n not in b else 'new' if n not in a else 'changed'}")
+    if out and source and Path(source).is_dir():
+        out.append(f"Also saved in your code folder, in {P.SHARED}, not committed")
     return out
 
 
@@ -248,13 +259,14 @@ def use(pid):
     before = {n: f.read_bytes() for n, f in tree(h).items() if n == "project.md" or n.startswith("files/")}
     if h == P.ROOT and "project.md" not in before and (HERE / "project.md").is_file():
         before["project.md"] = (HERE / "project.md").read_bytes()
-    try_it = bool(new_.get("repo")) and (study != before or any(new_.get(k) != old.get(k) for k in ("repo", "branches", "prepare")))
+    try_it = bool(new_.get("repo")) and (study != before or any(new_.get(k) != old.get(k) for k in ("repo", "branches", "prepare", "cleanup")))
     p = P.add(d)
     (h / "run").mkdir(exist_ok=True)
     if try_it:
         P.write(h / "run/trial.json", {"ok": None, "text": "Not tried out yet."})
     (room(pid) / "first.txt").unlink(missing_ok=True)
-    chat(pid, "app", "This set-up is now in use." + (" Claude tries it out first: it copies the code and checks that the app can run safely. This can take a while. Notes are studied once it has worked." if try_it else ""))
+    saved = P.share(pid)
+    chat(pid, "app", "This set-up is now in use." + (" " + saved if saved else "") + (" Claude tries it out first: it copies the code and checks that the app can run safely. This can take a while. Notes are studied once it has worked." if try_it else ""))
     return {"name": p["name"], "trial": try_it}
 
 

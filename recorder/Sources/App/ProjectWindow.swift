@@ -186,7 +186,7 @@ struct ProjectView: View {
                     Button("Choose…") { model.chooseFolder() }
                     if !model.source.isEmpty { Button("Clear") { model.source = "" } }
                 } }
-            } header: { Text("New project") } footer: { small("Only tabs with this address are recorded. With the code folder Claude can look for causes and see bugs again; it reads the folder and never changes it. Without it the report only sorts and tidies what you said.") }
+            } header: { Text("New project") } footer: { small("Only tabs with this address are recorded. With the code folder Claude can look for causes and see bugs again; it only reads the folder. The finished set-up is saved there too, in .pineapple-bug-capture, not committed. Without it the report only sorts and tidies what you said.") }
             Section {
                 TextField("", text: $model.about, prompt: Text("For example: small bugs go to TODO.md, for bigger things I want a prompt. Ideas are only for me."), axis: .vertical).lineLimit(5...10).labelsHidden()
                 ForEach(ProjectModel.hints.indices, id: \.self) { i in

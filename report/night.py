@@ -85,6 +85,7 @@ def fresh():
         if r.returncode:
             log(f"clone: {r.stderr.strip()[-300:]}")
             raise Halt("the code could not be copied from its server")
+        (M.RUN / "prepared").unlink(missing_ok=True)   # a new copy is never prepared yet
     if not (CODE / ".git").is_dir():
         raise Halt("the night's copy of the code is missing")
     for i in range(4):
@@ -218,6 +219,12 @@ def study(mid, i, n, model):
 
 
 def leave_nothing_running():
+    if P.get("cleanup") and (CODE / ".git").is_dir():   # for example the project's own command that stops its containers
+        try:
+            r = subprocess.run(["/bin/bash", "-c", P["cleanup"]], cwd=CODE, env=ENV, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
+            log(f"cleanup: {r.returncode} {r.stderr[-300:] if r.returncode else ''}")
+        except subprocess.TimeoutExpired:
+            log("cleanup: took longer than five minutes")
     # A dev server a study forgot: whatever still runs inside the night's own clone.
     r = subprocess.run(["/usr/sbin/lsof", "-a", "-d", "cwd", "-u", str(os.getuid()), "-Fpn"], capture_output=True, text=True).stdout
     pid, here = 0, os.path.realpath(CODE)

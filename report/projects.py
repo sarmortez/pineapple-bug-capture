@@ -3,6 +3,7 @@
 
   projects.py list                              every project (JSON), also removed ones
   projects.py add <folder>                      check a set-up folder and use it (new project or update)
+  projects.py share <id>                        save its set-up in the project's own code folder too
   projects.py remove <id> | restore <id>        removed projects are deleted for good after 30 days
   projects.py tidy                              delete what was removed 30 days ago
   projects.py addon                             write every project's addresses into the installed add-on
@@ -12,6 +13,7 @@ Without an address it is only a placeholder, and is left out as soon as there is
 A set-up folder holds project.json, project.md (notes for the study), README.md (for the person), and as needed
 actions/ (scripts behind buttons) and files/ (made-up data laid over the code copy). SETUP.md describes them.
 """
+import fnmatch
 import hashlib
 import json
 import os
@@ -27,8 +29,10 @@ ROOT = Path(os.environ.get("SBC_ROOT", Path.home() / ".pineapple-bug-capture"))
 FIRST = "first"          # the project in ROOT itself; its id inside the program is ""
 KEPT_DAYS = 30
 RESULTS = ("serious_bug", "your_call", "request", "idea", "not_reproduced", "small_bug", "already_fixed", "expected")
-KEYS = {"id": str, "name": str, "addresses": list, "about": str, "source": str, "repo": str, "branches": list, "build": str, "plan": str, "prepare": str, "actions": list}
+KEYS = {"id": str, "name": str, "addresses": list, "about": str, "source": str, "repo": str, "branches": list, "build": str, "plan": str, "prepare": str, "cleanup": str, "actions": list}
 PARTS = ("project.json", "project.md", "README.md", "actions", "files")
+SHARED = ".pineapple-bug-capture"   # the set-up in the project's own repository, for the team and for another Mac
+SECRET = [".env", ".env.local", ".env.development", ".env.production", ".env.staging", ".env.test", ".env.*.local", "*.pem", "*.key", "*.p12", "*credentials*.json", "*service-account*.json", "*.local.md"]
 
 
 class Wrong(Exception):
@@ -136,20 +140,66 @@ def add(folder):
         raise Wrong("Not ready: " + "; ".join(bad))
     p = read(folder / "project.json")
     h = home(p.get("id", ""))
+    shared = folder.resolve().name == SHARED   # straight from a repository: git may not carry all of files/, so what is here stays
+    if shared:
+        p["source"] = str(folder.resolve().parent)
     taken = {a.rstrip("/") for q in projects() if q["id"] != p.get("id", "") for a in q["addresses"]}
     if taken & set(p["addresses"]):
         raise Wrong("Not ready: another project already uses this address")
     h.mkdir(parents=True, exist_ok=True, mode=0o700)
     for d in ("actions", "files"):
-        shutil.rmtree(h / d, ignore_errors=True)
+        if not (shared and d == "files"):
+            shutil.rmtree(h / d, ignore_errors=True)
         if (folder / d).is_dir():
-            shutil.copytree(folder / d, h / d)
+            shutil.copytree(folder / d, h / d, dirs_exist_ok=True)
             private(h / d)
     for f in ("project.md", "README.md"):
         write(h / f, (folder / f).read_text())
     write(h / "project.json", {**p, "id": p.get("id", "")})
     addon()
     return p
+
+
+def share(pid):
+    """Saves the set-up in the project's code folder, beside the code. Never commits. What git would not carry there, such as
+    settings with keys, is left out. Returns one line for the person; empty when the project has no code folder."""
+    h = home(pid)
+    p = next((p for p in projects() if p["id"] == ("" if pid == FIRST else pid)), None) or {}
+    source = Path(p.get("source") or "/nowhere")
+    if not source.is_dir():
+        return ""
+    to, left = source / SHARED, []
+    if to.is_symlink() or to.exists() and not to.is_dir():
+        return f"The set-up could not be saved in the code folder: {SHARED} there is not a folder."
+
+    def ignored(rel):
+        return any(fnmatch.fnmatch(Path(rel).name, s) for s in SECRET) or subprocess.run(["/usr/bin/git", "-C", str(source), "check-ignore", "-q", "--", rel], capture_output=True).returncode == 0
+    try:
+        to.mkdir(exist_ok=True, mode=0o755)
+        for n in ("actions", "files"):
+            if (to / n).is_symlink():
+                return f"The set-up could not be saved in the code folder: {SHARED}/{n} there is a link."
+            shutil.rmtree(to / n, ignore_errors=True)
+        for f in sorted(x for n in PARTS[1:] for x in ([h / n] if (h / n).is_file() else (h / n).rglob("*")) if x.is_file() and x.name != ".DS_Store"):
+            rel = f.relative_to(h).as_posix()
+            if rel.startswith("files/") and ignored(rel[6:]):
+                left.append(rel[6:])
+                continue
+            write_open(to / rel, f.read_bytes())
+        write_open(to / "project.json", (json.dumps({k: v for k, v in p.items() if k in KEYS and k != "source"}, indent=2, ensure_ascii=False) + "\n").encode())
+    except OSError as x:
+        return f"The set-up could not be saved in the code folder ({x.strerror})."
+    some = ", ".join(left[:4]) + (f" and {len(left) - 4} more" if len(left) > 4 else "")
+    return f"The set-up is also saved in your code folder, in {SHARED}. Nothing was committed: do that when you like." + (f" Left out, because git does not carry them or they may hold keys: {some}." if left else "")
+
+
+def write_open(p, data):
+    """A normal file for a repository, not a private one. Replaces a link instead of writing through it."""
+    p.parent.mkdir(parents=True, exist_ok=True)
+    t = p.with_name(f".{p.name}.{os.getpid()}.new")
+    t.write_bytes(data)
+    os.chmod(t, 0o644)
+    os.replace(t, p)
 
 
 def remove(pid):
@@ -205,6 +255,8 @@ if __name__ == "__main__":
     try:
         if a[:1] == ["add"] and len(a) == 2:
             print(f"{add(a[1])['name']} is ready.")
+        elif a[:1] == ["share"] and len(a) == 2:
+            print(share(a[1]) or "This project has no code folder.")
         elif a[:1] in (["remove"], ["restore"]) and len(a) == 2:
             remove(a[1]) if a[0] == "remove" else mark(a[1], False)
         elif a == ["tidy"]:

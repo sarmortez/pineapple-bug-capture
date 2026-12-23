@@ -8,7 +8,7 @@
   moments.py act <id> group bug|request|idea   move an item to another group
   moments.py act <id> again <text>      send it back to Claude with the owner's note
   moments.py copy <id> [<id> ...]       print one prompt for these items and move them to Unresolved
-  moments.py run <id> <action>          run a button of the project's own; prints what happened, or the prompt to copy
+  moments.py run <action> <id> [<id> ...]   run a button of the project's own; prints what happened, or the one prompt to copy
   moments.py export <file> <id> [...]   put items into one file for a colleague, and archive them
   moments.py import <file>              take in a file from a colleague
   moments.py page                       write moments/report.html
@@ -47,7 +47,7 @@ RESULTS = {
     "already_fixed": ("Already fixed", False),
     "expected": ("Expected behaviour", False),
 }
-FIELDS = {"result", "title", "line", "detail", "tested", "picture", "question", "deliver", "known"}
+FIELDS = {"result", "title", "line", "detail", "tested", "picture", "question", "deliver", "known", "listed"}
 
 
 GROUPS = {"bug": "serious_bug", "request": "request", "idea": "idea"}
@@ -130,11 +130,11 @@ def check(mid, r):
     kind = r.get("result")
     if kind not in RESULTS:
         raise Refused(f"result must be one of {', '.join(RESULTS)}")
-    need = ["title", "line", "tested"] + (["question", "deliver"] if kind == "your_call" else ["deliver"] if kind in TODO and not (kind == "small_bug" and r.get("known")) else [])
+    need = ["title", "line", "tested"] + (["question", "deliver"] if kind == "your_call" else ["deliver"] if kind in TODO and not (kind == "small_bug" and (r.get("known") or r.get("listed"))) else [])
     for k in need:
         if not r.get(k):
             raise Refused(f"'{k}' is missing")
-    for k, most in [("title", 90), ("line", 220), ("detail", 1200), ("question", 200), ("deliver", 12000), ("tested", 600)]:
+    for k, most in [("title", 90), ("line", 220), ("detail", 1200), ("question", 200), ("deliver", 12000), ("tested", 600), ("listed", 60)]:
         if len(r.get(k, "")) > most:
             raise Refused(f"'{k}' is longer than {most} characters")
     if r.get("picture") and (Path(r["picture"]).name != r["picture"] or not (d / "pictures" / r["picture"]).is_file()):
@@ -145,6 +145,8 @@ def check(mid, r):
         if kind != "small_bug":
             raise Refused("only a small bug has 'known'")
         folder(r["known"])
+    if r.get("listed") and (kind != "small_bug" or r.get("known")):   # its number or name on a list the project keeps
+        raise Refused("only a small bug has 'listed', and not together with 'known'")
     return r
 
 
@@ -225,13 +227,13 @@ def act(mid, what, text=""):
         if GROUPS.get(text, kind) == kind:
             raise Refused("it is in that group already" if text in GROUPS else "choose bug, request or idea")
         r.setdefault("deliver", "\n".join(x for x in (r["title"], r["line"], r.get("detail", "")) if x))
-        for k in ("known", "question"):
+        for k in ("known", "listed", "question"):
             r.pop(k, None)
         r["result"] = GROUPS[text]
         return write(d / "result.json", r)
-    if what == "ok" and kind not in TODO:
+    if what == "ok" and not to_do(r):
         return put(d, "archive", "kept as it is" if kind == "your_call" else "OK")
-    if what == "later" and kind in TODO and place == "new":
+    if what == "later" and to_do(r) and place == "new":
         return put(d, "unresolved", "")
     if what == "resolve" and place == "unresolved":
         return put(d, "archive", "resolved")
@@ -247,8 +249,23 @@ def act(mid, what, text=""):
     raise Refused(f"'{what}' does not fit this item")
 
 
+def to_do(r):
+    """Still needs somebody. A bug that is on the project's own list already is only for information."""
+    return r["result"] in TODO and not r.get("listed")
+
+
 def copyable(m):
     return bool(m["result"]) and m["result"]["result"] in TODO and m["place"]["place"] in ("new", "unresolved")
+
+
+def plain(text):
+    """Without the commands of this project's prompts: a prompt starts with its command once, however many items it holds."""
+    known = {t.split()[0] for t in [PROJECT["build"], PROJECT["plan"], *(a.get("prompt", "") for a in PROJECT["actions"])] if t.startswith("/")}
+    if known:
+        any_ = "|".join(map(re.escape, sorted(known, key=len, reverse=True)))
+        text = re.sub(rf"(?m)^[ \t]*(?:{any_})(?![\w/-])[ \t]*", "", text)
+        text = re.sub(rf"(?<![\w/])/(?=(?:{'|'.join(re.escape(k[1:]) for k in known)})(?![\w/-]))", "", text)
+    return text
 
 
 def one(m):
@@ -256,7 +273,11 @@ def one(m):
     text = r.get("deliver") or ("Fix this bug: " if r["result"] == "small_bug" else "") + f"{r['title']}\n{r['line']}\n{r.get('detail', '')}".strip()
     who = f"{m['from']['name']}'s" if m["from"] else "My"
     text += "".join(f"\n{'Note' if m['from'] else 'My note'}: {o['said']}" for o in m["owner"])
-    return text + f"\n{who} clip, pictures and {'full words (words.txt)' if r['result'] == 'idea' else 'words'}: {MOMENTS / m['id']}"
+    return plain(text) + f"\n{who} clip, pictures and {'full words (words.txt)' if r['result'] == 'idea' else 'words'}: {MOMENTS / m['id']}"
+
+
+def numbered(ms):
+    return "\n\n".join(f"{i}. {RESULTS[m['result']['result']][0]}: {m['result']['title']}\n{one(m)}" for i, m in enumerate(ms, 1))
 
 
 def prompt(ms):
@@ -277,8 +298,7 @@ def prompt(ms):
     go = start("build", "Please work on this. First tell me what you found and what you would change, and wait for my yes.")
     if len(ms) == 1:
         return go + one(ms[0]) + end
-    return (go + f"These {len(ms)} items come from my spoken bug report. Handle them together, as one piece of work.\n\n"
-            + "\n\n".join(f"{i}. {RESULTS[m['result']['result']][0]}: {m['result']['title']}\n{one(m)}" for i, m in enumerate(ms, 1)) + end)
+    return (go + f"These {len(ms)} items come from my spoken bug report. Handle them together, as one piece of work.\n\n" + numbered(ms) + end)
 
 
 def copy(ids):
@@ -293,17 +313,21 @@ def copy(ids):
 
 def own_actions(m):
     """The project's own buttons that fit this item."""
-    return [a for a in PROJECT["actions"] if m["result"] and m["result"]["result"] in a["for"] and m["place"]["place"] in ("new", "unresolved")]
+    return [a for a in PROJECT["actions"] if m["result"] and m["result"]["result"] in a["for"] and not m["result"].get("listed") and m["place"]["place"] in ("new", "unresolved")]
 
 
-def run(mid, action):
-    """Presses one of them. Returns {"copy": text for the clipboard} or {"say": what the script reported}."""
-    m = next((m for m in all_moments() if m["id"] == folder(mid).name))
-    a = next((a for a in own_actions(m) if a["id"] == action), None)
-    if not a:
-        raise Refused("this button does not fit this item")
+def run(action, ids):
+    """Presses one of them, for one item or, when it copies a prompt, for several. Returns {"say": what happened} and, for a prompt, "copy": the text."""
+    ms = [m for m in all_moments() if m["id"] in ids]
+    a = next((a for a in PROJECT["actions"] if a["id"] == action), None)
+    if not a or not ms or len(ms) != len(set(ids)) or not all(a in own_actions(m) for m in ms):
+        raise Refused("this button does not fit " + ("this item" if len(ids) == 1 else "all of these items"))
+    m, mid = ms[0], ms[0]["id"]
     if "prompt" in a:
-        out = {"copy": a["prompt"].replace("{item}", one(m))}
+        what = one(m) if len(ms) == 1 else f"These {len(ms)} items come from my spoken bug report.\n\n{numbered(ms)}"
+        out = {"copy": a["prompt"].replace("{item}", what), "say": ("Copied" if len(ms) == 1 else f"{len(ms)} items as one prompt copied") + ". Paste into a new Claude session"}
+    elif len(ms) > 1:
+        raise Refused("this button works on one item at a time")
     else:
         code = Path(os.environ.get("SBC_NIGHT") or Path.home() / "pineapple-bug-capture-work" / ("projects/" + PROJECT["id"] if PROJECT["id"] else "")) / "night"
         give = {"id": mid, **{k: m["result"].get(k, "") for k in ("title", "line", "detail", "tested", "deliver", "question", "result")}, "group": RESULTS[m["result"]["result"]][0], "notes": [o["said"] for o in m["owner"]],
@@ -319,8 +343,9 @@ def run(mid, action):
             raise Refused(f"“{a['label']}” did not work: " + (([x.strip() for x in r.stderr.splitlines() if x.strip()] or [said])[-1][:200] or "it gave no reason"))
         out = {"say": said or "Done"}
     then = a.get("then", "stay")
-    if then == "archive" or then == "unresolved" and m["place"]["place"] == "new":
-        put(MOMENTS / mid, then, a["label"] if then == "archive" else "")
+    for m in ms:
+        if then == "archive" or then == "unresolved" and m["place"]["place"] == "new":
+            put(MOMENTS / m["id"], then, a["label"] if then == "archive" else "")
     return out
 
 
@@ -464,7 +489,7 @@ def tidy():
 
 
 def waits(r):
-    return RESULTS[r["result"]][1] or (r["result"] in TODO and not r.get("withdrawn"))
+    return RESULTS[r["result"]][1] or (to_do(r) and not r.get("withdrawn"))
 
 
 def seen():
@@ -507,7 +532,8 @@ const picked=()=>$('.pick input:checked').map(x=>x.closest('.item').dataset.id);
 function show(t){tab=t;$('nav button').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===t));$('section').forEach(s=>s.hidden=s.id!==t);bar()}
 function bar(){const p=$('.pick input:checked').map(x=>x.closest('.item').dataset.copy),n=p.length,mixed=p.includes('plan')&&p.includes('deliver'),c=by('one');
  by('bar').hidden=!n;by('n').textContent=n+' selected';c.disabled=mixed||p.includes('');
- by('why').textContent=mixed?'Ideas need a prompt of their own':p.includes('')?'Not all of these can be copied':'';by('why').hidden=!by('why').textContent}
+ by('why').textContent=mixed?'Ideas need a prompt of their own':p.includes('')?'Not all of these can be copied':'';by('why').hidden=!by('why').textContent;
+ const fits=$('.pick input:checked').map(x=>x.closest('.item').dataset.fits.split(' '));$('[data-act=ownall]').forEach(b=>b.hidden=!fits.every(f=>f.includes(b.dataset.own)))}
 function toast(t){if(!t)return;by('say').textContent=t;by('say').hidden=false;setTimeout(()=>by('say').hidden=true,5000)}
 // The app reloads the page after each change and gives this back to restore().
 function state(){const d={};$('textarea').forEach(t=>{if(t.value)d[t.closest('.item').dataset.id]=t.value});const s=said;said='';return JSON.stringify({tab,y:scrollY,ids:picked(),drafts:d,said:s})}
@@ -521,6 +547,8 @@ document.addEventListener('click',e=>{const t=e.target;
  const b=t.closest('button');if(!b)return;if(b.dataset.tab){show(b.dataset.tab);scrollTo(0,0);return}if(!app)return;const act=b.dataset.act;
  if(act==='clear'){$('.pick input').forEach(c=>c.checked=false);bar();return}
  if(act==='copyall'){const ids=picked();send('copy',ids,'',ids.length+(ids.length===1?' item':' items as one prompt')+' copied. Paste into a new Claude session');return}
+ if(act==='every'){$('.pick input').forEach(c=>{const i=c.closest('.item');c.checked=i.dataset.fits.split(' ').includes(b.dataset.own)&&i.closest('section').id===tab});bar();return}
+ if(act==='ownall'){send('own',picked(),b.dataset.own);return}
  if(act==='project'||act==='import'){app.postMessage({act,ids:[],text:''});return}
  if(act==='export'){app.postMessage({act,ids:picked(),text:''});return}
  const item=b.closest('.item'),id=item.dataset.id;
@@ -582,7 +610,7 @@ def item(m, night):
         k = r["result"]
         extra = ""
         if k == "small_bug":
-            extra = "You said it is not a bug." if r.get("withdrawn") else "The same bug as another item here." if r.get("known") else ""
+            extra = "You said it is not a bug." if r.get("withdrawn") else "The same bug as another item here." if r.get("known") else f"Already on the project's list: {e(r['listed'])}." if r.get("listed") else ""
         if m["part"][1] > 1:
             extra = f"Item {m['part'][0]} of {m['part'][1]} from one note. {extra}".strip()
         if place.get("copied"):
@@ -604,14 +632,14 @@ def item(m, night):
                 buttons = b("copy", "Copy for Claude", True) + b("resolve", "Resolved")
             else:
                 buttons = {"your_call": b("ok", "Keep", True) + b("change", "Change"), "serious_bug": b("copy", "Copy for Claude", True) + b("later", "Do later"),
-                           **{t: b("copy", "Copy for Claude", True) + b("later", "Do later") for t in ("request", "idea")}, "small_bug": (b("copy", "Copy for Claude", True) + b("later", "Do later")) + b("withdraw", "Not a bug")}.get(k, b("ok", "OK", True))
+                           **{t: b("copy", "Copy for Claude", True) + b("later", "Do later") for t in ("request", "idea")}, "small_bug": (b("copy", "Copy for Claude", True) + b("later", "Do later") if to_do(r) else b("ok", "OK", True) + b("copy", "Copy for Claude")) + b("withdraw", "Not a bug")}.get(k, b("ok", "OK", True))
             other = "".join(f"<option value={g}>{g.capitalize()}</option>" for g, x in GROUPS.items() if x != k)
             buttons += "".join(f'<button data-act=own data-own="{e(a["id"])}">{e(a["label"])}</button>' for a in own_actions(m))
             buttons += b("more", "Send back with a note") + play + f'<select aria-label="Move to another group"><option value="">Move to…</option>{other}</select>' + b("remove", "Remove")
             form = f'<div class=more hidden><textarea aria-label="What did Claude get wrong, or what should it know?" placeholder="What did Claude get wrong, or what should it know?"></textarea><div class=row>{b("again", "Send to Claude", True)}</div></div>'
     if not r and p != "new":
         buttons = b("restore", "Bring back") + play
-    return f'<div class="item{"" if pic else " bare"}" data-id="{e(mid)}" data-copy="{("plan" if r["result"] == "idea" else "deliver") if copyable(m) else ""}">{f"<div>{pic}</div>" if pic else ""}<div>{body}<div class=row>{pick}{buttons}</div>{form}</div></div>'
+    return f'<div class="item{"" if pic else " bare"}" data-id="{e(mid)}" data-copy="{("plan" if r["result"] == "idea" else "deliver") if copyable(m) else ""}" data-fits="{e(" ".join(a["id"] for a in own_actions(m) if "prompt" in a))}">{f"<div>{pic}</div>" if pic else ""}<div>{body}<div class=row>{pick}{buttons}</div>{form}</div></div>'
 
 
 def page():
@@ -638,16 +666,20 @@ def page():
              "archive": "Nothing here yet. Items you answered with OK or Resolved come here.", "removed": "Nothing here. Tests and false alarms come here."}
     foot = {"new": f'Items under "For your information" go to the archive by themselves {KEEP_DAYS} days after you saw them.', "unresolved": "", "archive": f"Clips and pictures are deleted after {MEDIA_DAYS} days here. The text stays.", "removed": f"Items here are deleted for good after {MEDIA_DAYS} days."}
     tabs = "".join(f'<button role=tab data-tab={t} aria-selected={"true" if t == "new" else "false"}>{name}{f" ({len(at(t))})" if at(t) else ""}</button>' for t, name in TABS.items())
-    body = ""
+    prompts, body = [a for a in PROJECT["actions"] if "prompt" in a], ""
+    e = html.escape
     for t in TABS:
+        fit = [(a, len([m for m in at(t) if a in own_actions(m)])) for a in prompts]
+        every = "".join(f'<button data-act=every data-own="{e(a["id"])}">Select all {n} for “{e(a["label"])}”</button>' for a, n in fit if n)
+        every = every and '<div class=row style="margin:0 0 18px">' + every + "</div>"
         inner = "".join((f"<h2>{h}</h2>" if h else "") + "".join(item(m, night) for m in g) for h, g in groups[t] if g) or f"<p>{empty[t]}</p>"
-        body += f'<section id={t}{"" if t == "new" else " hidden"}>{inner}<p class=soft style="margin-top:26px">{foot[t]}</p></section>'
+        body += f'<section id={t}{"" if t == "new" else " hidden"}>{every}{inner}<p class=soft style="margin-top:26px">{foot[t]}</p></section>'
     say = html.escape(read(RUN / "night.json", {}).get("sentence", "")) or ("No night has run yet." if studies() else "This Mac collects moments and does not study them. Select them and press Export to send them to a colleague.")
     title = f"{html.escape(PROJECT['name'])}: spoken bugs"
     write(MOMENTS / "report.html", f"""<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width">
 <meta http-equiv=Content-Security-Policy content="default-src 'none';img-src file: 'self';style-src 'unsafe-inline';script-src 'unsafe-inline'"><title>{title}</title><style>{CSS}</style>
 <main><header><h1>{title}</h1><div class=row style="margin:0"><button data-act=project>How this project works</button><button data-act=import>Import…</button></div></header><p class=soft>{say}</p><p class=soft id=where hidden>To answer, open this report from the recorder's menu.</p><nav role=tablist>{tabs}</nav>{body}</main>
-<div id=bar hidden><span id=n></span><span id=why class=soft hidden></span><button class=main id=one data-act=copyall>Copy one prompt for Claude</button><button data-act=export>Export…</button><button data-act=clear>Clear</button></div><div id=say role=status hidden></div>
+<div id=bar hidden><span id=n></span><span id=why class=soft hidden></span><button class=main id=one data-act=copyall>Copy one prompt for Claude</button>{"".join(f'<button data-act=ownall data-own="{e(a["id"])}" hidden>{e(a["label"])}</button>' for a in prompts)}<button data-act=export>Export…</button><button data-act=clear>Clear</button></div><div id=say role=status hidden></div>
 <div id=big hidden><img alt=""></div><script>{JS}</script></html>""")
 
 
@@ -656,7 +688,7 @@ def main(a):
     RUN.mkdir(exist_ok=True)
     cmd = a[0] if a else ""
     if cmd == "list":
-        print(json.dumps([{"id": m["id"], **({k: m["result"][k] for k in ("result", "title", "line", "known") if k in m["result"]} if m["result"] else {"result": None}), "tab": m["place"]["place"]} for m in all_moments()], indent=1, ensure_ascii=False))
+        print(json.dumps([{"id": m["id"], **({k: m["result"][k] for k in ("result", "title", "line", "known", "listed") if k in m["result"]} if m["result"] else {"result": None}), "tab": m["place"]["place"]} for m in all_moments()], indent=1, ensure_ascii=False))
     elif cmd == "show":
         d = folder(a[1])
         c = read(d / "clip.json")["moment"]
@@ -700,7 +732,7 @@ def main(a):
         print(copy(a[1:]), end="")
         page()
     elif cmd == "run":
-        print(json.dumps(run(a[1], a[2]), ensure_ascii=False))
+        print(json.dumps(run(a[1], a[2:]), ensure_ascii=False))
         page()
     elif cmd == "page":
         tidy()

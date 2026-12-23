@@ -70,7 +70,8 @@ Open it from the menu, **Report…**. It has four tabs:
 | Archive | What you answered with **OK**, **Keep** or **Resolved** |
 | Removed | Tests and false alarms. A moment marked by voice with nothing said comes here by itself, without a study |
 
-- **Copy for Claude** copies a prompt for one item; paste it into a new Claude Code session. A project can have the prompt start with a command of its own. To do several together, tick **Select** on each and press **Copy one prompt for Claude**. Copied items move to Unresolved. An idea copies a prompt that asks for a plan instead, and cannot share a prompt with bugs and requests.
+- **Copy for Claude** copies a prompt for one item; paste it into a new Claude Code session. A project can have the prompt start with a command of its own. To do several together, tick **Select** on each and press **Copy one prompt for Claude**. However many you select, the prompt starts with its command once. Copied items move to Unresolved. An idea copies a prompt that asks for a plan instead, and cannot share a prompt with bugs and requests.
+- **A project's own buttons** can copy a prompt too, for example "Add to my list". **Select all … for** at the top of the tab ticks every item such a button is for; the same button in the bar below then copies one prompt for all of them.
 - **Send back with a note** has Claude look again at once, with your note. The item shows that it is under review, and comes back with a new result.
 - **Move to…** puts an item in another group, for example when a bug is really a request.
 - **Bring back**, in Archive and Removed, returns an item to New.
@@ -94,9 +95,11 @@ The recorder can serve several web apps, one at a time. The menu shows the **cur
 
 **Change a project:** **How it works…** in Settings shows the project's page. Write there what should be different. Claude can change how items are sorted, the prompts, the buttons, and small scripts behind buttons, for example "Add to my list". It cannot change the app itself; for that it gives you a prompt.
 
-**Remove a project:** Settings, **Remove**. It can be brought back for 30 days. Then its recordings, report, set-up and the tool's copy of the code are deleted. Your own code folder is never touched, except by a button you asked for.
+**Remove a project:** Settings, **Remove**. It can be brought back for 30 days. Then its recordings, report, set-up and the tool's copy of the code are deleted. The set-up saved in your code folder stays there.
 
-In that chat Claude has no command line, writes only a draft, and cannot read key files such as `.env`. A project's set-up stays on your Mac, in `~/.pineapple-bug-capture/projects/<id>/`, not in this repository. `report/SETUP.md` lists its files. To change how Claude studies in general, edit `report/SKILL.md` and run the installer again. A set-up written by hand is added with `/usr/bin/python3 ~/.pineapple-bug-capture/report/projects.py add <folder>`, then quit and open the app.
+In that chat Claude has no command line, writes only a draft, and cannot read key files such as `.env`. The set-up in use is on your Mac, in `~/.pineapple-bug-capture/projects/<id>/`.
+
+**The set-up goes with the project's code.** When a project has a code folder, **Use this set-up** also saves it there, in `.pineapple-bug-capture/`. That is the only thing written into your code folder, unless you asked for a button that does more, and nothing is committed: you decide. Settings that git ignores, and files that may hold keys, are left out, and the app says which. Adding a project whose code already has this folder starts from it. Without the chat: `/usr/bin/python3 ~/.pineapple-bug-capture/report/projects.py add <code folder>/.pineapple-bug-capture`. `report/SETUP.md` lists its files. To change how Claude studies in general, edit `report/SKILL.md` and run the installer again. A set-up written by hand is added with `/usr/bin/python3 ~/.pineapple-bug-capture/report/projects.py add <folder>`, then quit and open the app.
 
 ## What is recorded, and where it stays
 

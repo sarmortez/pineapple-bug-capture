@@ -97,7 +97,7 @@ class Report(unittest.TestCase):
         self.moment(A)
         self.moment(B)
         M = self.M
-        for bad in [self.good("nonsense"), self.good(title=""), self.good(title="x" * 91), self.good(picture="../clip.json"), self.good(picture=""), self.good(known="KD-1"), self.good(deliver=""), self.good("request", known=B), self.good("request", deliver=""), self.good("your_call", question=""),
+        for bad in [self.good("nonsense"), self.good(title=""), self.good(title="x" * 91), self.good(picture="../clip.json"), self.good(picture=""), self.good(known="X-1"), self.good(deliver=""), self.good("request", known=B), self.good("request", deliver=""), self.good("your_call", question=""),
                     self.good(known="2026-01-01_000000_bug"), self.good(extra="x"), [], [self.good(), "x"], [self.good()] * 13]:
             with self.assertRaises(M.Refused, msg=str(bad)[:80]):
                 M.store(A, bad)
@@ -272,7 +272,7 @@ class Report(unittest.TestCase):
             M.take_in(f)   # the first project's file
         self.moment(A)
         self.moment(B)
-        for bad in (self.good(deliver=""), self.good(known="KD-1")):
+        for bad in (self.good(deliver=""), self.good(known="X-1")):
             with self.assertRaises(M.Refused):
                 M.store(A, bad)
         M.store(A, self.good(deliver="Make the list show."))
@@ -555,19 +555,89 @@ class Report(unittest.TestCase):
         M.store(B, self.good("expected"))
         M.page()
         p = (M.MOMENTS / "report.html").read_text()
-        self.assertEqual((p.count('data-own="todo"'), p.count('data-own="ask"')), (1, 2))
+        self.assertEqual((p.count('data-act=own data-own="todo"'), p.count('data-act=own data-own="ask"')), (1, 2))
         self.assertIn("Ask &lt;b&gt;", p)
         with self.assertRaises(M.Refused):
-            M.run(B, "todo")
+            M.run("todo", [B])
         (M.HOME / "refuse").write_text("")
         with self.assertRaisesRegex(M.Refused, "the list is locked"):
-            M.run(A, "todo")
+            M.run("todo", [A])
         self.assertEqual(self.place(A), "new")
         (M.HOME / "refuse").unlink()
-        self.assertEqual((M.run(A, "todo"), self.place(A)), ({"say": "Added to the list"}, "archive"))
+        self.assertEqual((M.run("todo", [A]), self.place(A)), ({"say": "Added to the list"}, "archive"))
         self.assertIn("rm -rf", (M.HOME / "list.txt").read_text())
-        out = M.run(B, "ask")["copy"]
+        out = M.run("ask", [B])["copy"]
         self.assertTrue(out.startswith("Look at this:\nThe list is empty") and self.place(B) == "unresolved", out)
+
+    def test_a_command_stands_once_in_a_prompt(self):
+        d = self.draft(build="/ship", plan="/think", actions=[{"id": "list", "label": "Add to the list", "for": ["small_bug"], "prompt": "/add-bug {item}", "then": "archive"}, {"id": "todo", "label": "Todo", "for": ["small_bug"], "script": "todo.sh"}])
+        (d / "actions/todo.sh").write_text("echo Done")
+        self.tool("projects.py", "add", str(d))
+        M = self.other_mac("home/projects/shop")
+        D = "2026-12-22_210100_note"
+        for m in (A, B, C, D):
+            self.moment(m)
+        M.store(A, self.good(deliver="/ship Show the list.\n/add-bug then run /ship on /shipping/x"))
+        M.store(B, self.good(title="Second", deliver="/add-bug Fix it."))
+        M.store(C, self.good("request"))
+        r = self.good(title="Third", listed="BUG-12")
+        r.pop("deliver")
+        M.store(D, r)
+        one = M.prompt([m for m in M.all_moments() if m["id"] != D])
+        self.assertEqual((one.startswith("/ship These 3 items"), len(__import__("re").findall(r"/(?:ship|add-bug|think)(?![\w/])", one))), (True, 1), one)
+        self.assertIn("then run ship on /shipping/x", one)
+        M.page()
+        p = (M.MOMENTS / "report.html").read_text()
+        self.assertEqual((p.count("Select all 2 for “Add to the list”"), "Already on the project&#x27;s list: BUG-12" in p or "Already on the project's list: BUG-12" in p, "for “Todo”" in p), (1, True, False))
+        for ids, a in (([A, C], "list"), ([A, D], "list"), ([A, B], "todo"), ([], "list")):
+            with self.assertRaises(M.Refused):
+                M.run(a, ids)
+        out = M.run("list", [A, B])
+        self.assertEqual((out["copy"].startswith("/add-bug These 2 items"), out["copy"].count("/add-bug"), out["copy"].count("/ship "), out["say"][:7]), (True, 1, 0, "2 items"), out["copy"])
+        self.assertEqual([self.place(m) for m in (A, B, C, D)], ["archive", "archive", "new", "new"])
+        M.act(D, "ok")   # already on the list: only for information
+        self.assertEqual(self.place(D), "archive")
+        with self.assertRaises(M.Refused):
+            M.check(C, self.good("request", listed="BUG-1"))
+
+    def test_the_set_up_goes_with_the_code(self):
+        code = self.root / "code"
+        code.mkdir()
+        sh("git", "init", "-q", str(code))
+        (code / ".gitignore").write_text("local/secret.txt\n")
+        d = self.draft(source=str(code), actions=[{"id": "todo", "label": "Todo", "for": ["idea"], "script": "todo.sh"}])
+        (d / "actions/todo.sh").write_text("echo Done")
+        for f in ("local/secret.txt", "local/.env", "data/people.json"):
+            (d / "files" / f).parent.mkdir(parents=True, exist_ok=True)
+            (d / "files" / f).write_text("made up")
+        self.tool("projects.py", "add", str(d))
+        said = self.tool("projects.py", "share", "shop")
+        there = code / ".pineapple-bug-capture"
+        have = lambda: sorted(f.relative_to(there).as_posix() for f in there.rglob("*") if f.is_file())
+        self.assertEqual(have(), ["README.md", "actions/todo.sh", "files/data/people.json", "project.json", "project.md"])
+        self.assertTrue("local/.env" in said and "local/secret.txt" in said and "Nothing was committed" in said, said)
+        self.assertNotIn(str(self.root), (there / "project.json").read_text())
+        # taken over again from the code: what git did not carry stays
+        (there / "files/data/people.json").write_text("newer")
+        self.tool("projects.py", "add", str(there))
+        h = self.home / "projects/shop"
+        self.assertEqual(((h / "files/data/people.json").read_text(), (h / "files/local/.env").read_text()), ("newer", "made up"))
+        self.assertEqual(Path(json.loads((h / "project.json").read_text())["source"]), code.resolve())
+        # a new project whose code brings a set-up starts from it
+        req = self.root / "request.json"
+        req.write_text(json.dumps({"name": "Other", "address": "https://other.example", "source": str(code), "about": ""}))
+        pid = self.tool("setup.py", "new", str(req)).strip()
+        r = json.loads((self.home / "setup" / pid / "draft/project.json").read_text())
+        self.assertEqual((pid, r["name"], r["addresses"][0], r["actions"][0]["id"]), ("shop-2", "Other", "https://other.example", "todo"))
+        self.assertTrue((self.home / "setup" / pid / "draft/actions/todo.sh").is_file())
+        self.assertIn("came with a set-up", (self.home / "setup" / pid / "first.txt").read_text())
+        # a link in its place is never written through
+        import shutil
+        shutil.rmtree(there)
+        (self.root / "elsewhere").mkdir()
+        there.symlink_to(self.root / "elsewhere")
+        self.assertIn("could not be saved", self.tool("projects.py", "share", "shop"))
+        self.assertEqual(list((self.root / "elsewhere").iterdir()), [])
 
     CHAT = r'''#!/usr/bin/python3
 import json, os, sys
@@ -639,6 +709,17 @@ json.dump(json.load(open(os.environ["PLAN"])), open(os.environ["TMPDIR"] + "/tri
         self.N.P["repo"], self.N.P["branches"] = str(up), ["dev"]
         self.N.fresh()
         self.assertTrue((w / "README.md").is_file())
+        # prepared once for each state of the code, and again when the copy is a new one
+        self.N.P["prepare"], self.N.P["cleanup"] = "echo x >> .git/prepared-times", "touch .git/cleaned"
+        times = lambda: (w / ".git/prepared-times").read_text().count("x")
+        self.N.fresh()
+        self.N.fresh()
+        self.assertEqual(times(), 1)
+        shutil.rmtree(w)
+        self.N.fresh()
+        self.assertEqual(times(), 1)
+        self.N.leave_nothing_running()
+        self.assertTrue((w / ".git/cleaned").is_file())
         self.N.P["repo"] = str(self.root / "nowhere.git")
         with self.assertRaisesRegex(self.N.Halt, "could not be copied"):
             self.N.fresh()
