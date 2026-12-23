@@ -631,6 +631,8 @@ class Report(unittest.TestCase):
         self.assertEqual((pid, r["name"], r["addresses"][0], r["actions"][0]["id"]), ("shop-2", "Other", "https://other.example", "todo"))
         self.assertTrue((self.home / "setup" / pid / "draft/actions/todo.sh").is_file())
         self.assertIn("came with a set-up", (self.home / "setup" / pid / "first.txt").read_text())
+        self.tool("setup.py", "trial", "shop")   # also for a project that was added without the chat
+        self.assertIn("try-out", json.loads((self.home / "setup/shop/chat.json").read_text())[-1]["text"])
         # a link in its place is never written through
         import shutil
         shutil.rmtree(there)

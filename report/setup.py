@@ -273,6 +273,7 @@ def use(pid):
 def trial(pid):
     if busy(pid):
         raise P.Wrong("Claude is still working.")
+    room(pid).mkdir(parents=True, exist_ok=True, mode=0o700)   # a project added without the chat has none yet
     P.write(room(pid) / "busy.json", {"pid": os.getpid(), "what": "Claude is trying the set-up out."})
     try:
         subprocess.run([sys.executable, str(HERE / "night.py"), "--trial"], env={**os.environ, "SBC_HOME": str(P.home(pid))})
