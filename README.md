@@ -136,3 +136,7 @@ CHROME="<path>/Google Chrome for Testing.app" node tests/e2e.mjs voice          
 ```
 
 Always pass a build folder outside the repository, so that nothing built ends up in it. The scripted checks use a separate browser and a sound file, not your Chrome or your room.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE).
