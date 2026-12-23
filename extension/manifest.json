@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "Pineapple Bug Capture",
+  "version": "1.0.0",
+  "description": "Tells the recorder on this Mac when a project's tab is in front, and notes clicks and errors there while it records.",
+  "minimum_chrome_version": "126",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAusSnlYLu93XtK+W37v3+XcLMw+BwYZU8P2G+a/byahdPTghdBK+kwtWaf7iZ6/6ExVW9hlMUcpWAaUDulRLa9lhxODU1GVNI/9jitM2DN2vYvw008+OAxDmpUy6jLtbgitVTv9YrCTnhNlUp4sXj11j4vliXFeKdfDvL/bUXs/2v8Iq7r5gr3MXuHLPK0QZAw5wD4m0KOOYoCRS8p1InLjYfs10c16WBX0QvGMqjAZHXxjIrzekvTL97hkfMP2Ky0wevTaT58lVFBWRHlJVpR0VZByyHQ3UOEVZ7VTfdWWFk+Dpt4gZYR7cKGN2lVd0G4YTY44aNJS3c5PanGlwr8QIDAQAB",
+  "icons": { "16": "icon-16.png", "32": "icon-32.png", "48": "icon-48.png", "128": "icon-128.png" },
+  "permissions": ["nativeMessaging", "alarms"],
+  "host_permissions": ["https://no-project.invalid/*"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "content_scripts": [
+    { "matches": ["https://no-project.invalid/*"], "js": ["page.js"], "run_at": "document_start", "world": "MAIN" },
+    { "matches": ["https://no-project.invalid/*"], "js": ["notes.js"], "run_at": "document_start" }
+  ]
+}

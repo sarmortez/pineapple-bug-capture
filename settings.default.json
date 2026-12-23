@@ -1,0 +1,42 @@
+{
+  "currentProject": "",
+  "projectName": "My app",
+  "addresses": [],
+  "browsers": ["com.google.Chrome"],
+  "microphone": "",
+  "noteShortcut": "control+option+n",
+  "bugShortcut": "control+option+b",
+  "requestShortcut": "control+option+r",
+  "ideaShortcut": "control+option+i",
+  "pauseDuringMeetings": true,
+  "ignoredMicrophoneApps": [],
+  "callWindows": [
+    { "app": "us.zoom.xos", "title": "^(Zoom Meeting|Zoom Webinar|Meeting Controls|zoom share)" },
+    { "app": "com.microsoft.teams2", "title": "(?i)(^meeting|meeting with|call with|\\| meeting|\\| call)" },
+    { "app": "com.webex.meetingmanager", "title": "." },
+    { "app": "Cisco-Systems.Spark", "title": "(?i)(meeting|call)" },
+    { "app": "com.apple.FaceTime", "title": "^(?!FaceTime$).+" }
+  ],
+  "language": "en-US",
+  "triggerWord": "Pineapple",
+  "triggerSpellings": {
+    "snapshot": ["snapshot", "snapshots", "snapshotted"],
+    "pineapple": ["pineapple", "pineapples", "timeapple"],
+    "penguin": ["penguin", "penguins"],
+    "notebook": ["notebook", "notebooks"],
+    "bookmark": ["bookmark", "bookmarks", "bookmarked"]
+  },
+  "picturesPerSecond": 5,
+  "picturesPerSecondAfterLoad": 15,
+  "secondsBeforePhrase": 30,
+  "tailSeconds": 60,
+  "maxMomentSeconds": 1200,
+  "silenceSeconds": 90,
+  "pieceSeconds": 180,
+  "keepUnmarkedHours": 24,
+  "stopHour": 4,
+  "minFreeGB": 5,
+  "recheckModel": "mlx-community/whisper-large-v3-mlx",
+  "reportAfterStop": true,
+  "reportModel": "opus"
+}
